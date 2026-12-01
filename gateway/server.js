@@ -56,16 +56,18 @@ async function getWhatsAppVersion() {
     console.warn('[Gateway] Error en fetchLatestWaWebVersion:', err?.message || err);
   }
 
+  const MIN_BUILD = 1056633114;
+
   try {
     const baileys = await fetchLatestBaileysVersion();
-    if (baileys?.isLatest && baileys?.version?.length) {
+    if (baileys?.isLatest && baileys?.version?.[2] >= MIN_BUILD) {
       return baileys.version;
     }
   } catch (err) {
     console.warn('[Gateway] Error en fetchLatestBaileysVersion:', err?.message || err);
   }
 
-  return [2, 3000, 1056633114];
+  return [2, 3000, MIN_BUILD];
 }
 
 async function connectToWhatsApp() {
