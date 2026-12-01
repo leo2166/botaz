@@ -25,6 +25,8 @@ let currentQR = null;
 let currentQRDataUrl = null;
 let connectionStatus = 'initializing';
 let connectedUser = null;
+let activeVersion = null;
+let lastError = null;
 
 // Logger silencioso para Baileys para no saturar la consola
 const logger = pino({ level: 'silent' });
@@ -40,23 +42,39 @@ process.on('unhandledRejection', (reason) => {
 
 async function getWhatsAppVersion() {
   try {
-    const waWeb = await fetchLatestWaWebVersion();
-    if (waWeb?.version?.length) {
+    const waWeb = await fetchLatestWaWebVersion({
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+      },
+      timeout: 8000
+    });
+    if (waWeb?.isLatest && waWeb?.version?.length) {
       return waWeb.version;
     }
+    console.warn('[Gateway] fetchLatestWaWebVersion no devolvió isLatest:', waWeb?.error?.message || waWeb);
   } catch (err) {
-    console.warn('[Gateway] No se pudo obtener fetchLatestWaWebVersion, usando respaldo:', err?.message || err);
+    console.warn('[Gateway] Error en fetchLatestWaWebVersion:', err?.message || err);
   }
-  const { version } = await fetchLatestBaileysVersion();
-  return version;
+
+  try {
+    const baileys = await fetchLatestBaileysVersion();
+    if (baileys?.isLatest && baileys?.version?.length) {
+      return baileys.version;
+    }
+  } catch (err) {
+    console.warn('[Gateway] Error en fetchLatestBaileysVersion:', err?.message || err);
+  }
+
+  return [2, 3000, 1056633114];
 }
 
 async function connectToWhatsApp() {
   const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
   const version = await getWhatsAppVersion();
+  activeVersion = version.join('.');
 
   connectionStatus = 'connecting';
-  console.log(`[Gateway] Iniciando conector WhatsApp Web (v${version.join('.')})...`);
+  console.log(`[Gateway] Iniciando conector WhatsApp Web (v${activeVersion})...`);
 
   sock = makeWASocket({
     version,
@@ -90,6 +108,7 @@ async function connectToWhatsApp() {
 
     if (connection === 'close') {
       const statusCode = lastDisconnect?.error?.output?.statusCode;
+      lastError = `${statusCode || 'unknown'}: ${lastDisconnect?.error?.message || 'close'}`;
       const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
       connectionStatus = 'disconnected';
       currentQR = null;
@@ -183,7 +202,9 @@ app.get('/status', (req, res) => {
   res.json({
     status: connectionStatus,
     user: connectedUser,
-    has_qr: !!currentQR
+    has_qr: !!currentQR,
+    version: activeVersion,
+    last_error: lastError
   });
 });
 
