@@ -2,7 +2,9 @@ const {
   default: makeWASocket,
   useMultiFileAuthState,
   DisconnectReason,
-  fetchLatestBaileysVersion
+  fetchLatestBaileysVersion,
+  fetchLatestWaWebVersion,
+  Browsers
 } = require('@whiskeysockets/baileys');
 const express = require('express');
 const pino = require('pino');
@@ -36,19 +38,32 @@ process.on('unhandledRejection', (reason) => {
   console.error('[Gateway] Promesa rechazada no manejada (controlada):', reason?.message || reason);
 });
 
+async function getWhatsAppVersion() {
+  try {
+    const waWeb = await fetchLatestWaWebVersion();
+    if (waWeb?.version?.length) {
+      return waWeb.version;
+    }
+  } catch (err) {
+    console.warn('[Gateway] No se pudo obtener fetchLatestWaWebVersion, usando respaldo:', err?.message || err);
+  }
+  const { version } = await fetchLatestBaileysVersion();
+  return version;
+}
+
 async function connectToWhatsApp() {
   const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
-  const { version } = await fetchLatestBaileysVersion();
+  const version = await getWhatsAppVersion();
 
   connectionStatus = 'connecting';
-  console.log('[Gateway] Iniciando conector WhatsApp Web...');
+  console.log(`[Gateway] Iniciando conector WhatsApp Web (v${version.join('.')})...`);
 
   sock = makeWASocket({
     version,
     logger,
     printQRInTerminal: false, // Lo manejamos manualmente con qrcode-terminal
     auth: state,
-    browser: ['BotAZ AJUPTEL', 'Chrome', '1.0.0']
+    browser: Browsers.ubuntu('Chrome')
   });
 
   sock.ev.on('creds.update', saveCreds);
